@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Clockwork Shades — Blue Edition</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #030711;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  .caption {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 5.5vh;
+    margin: 0;
+    padding: 0 16px;
+    text-align: center;
+    color: #93e5ff;
+    font: 600 clamp(22px, 4.6vw, 44px)/1.15 'Cinzel', serif;
+    letter-spacing: 0.14em;
+    text-shadow: 0 0 22px rgba(56, 189, 248, 0.65);
+    pointer-events: none;
+  }
+  .sub {
+    display: block;
+    margin-top: 6px;
+    font: 400 clamp(11px, 2vw, 13px)/1.4 'JetBrains Mono', monospace;
+    letter-spacing: 0.2em;
+    color: #7da2c4;
+    text-shadow: none;
+  }
+  .hud {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+  .btn {
+    background: rgba(10, 22, 42, 0.78);
+    color: #bae6fd;
+    border: 1px solid rgba(125, 211, 252, 0.35);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font: 600 12px 'JetBrains Mono', monospace;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: background 0.2s, border-color 0.2s, transform 0.15s;
+  }
+  .btn:hover {
+    background: rgba(20, 46, 82, 0.92);
+    border-color: #7dd3fc;
+  }
+  .btn:active {
+    transform: scale(0.96);
+  }
+</style>
+</head>
+<body>
+<div class="hud">
+  <button type="button" class="btn" id="explodeBtn">EXPLODE VIEW</button>
+  <button type="button" class="btn" id="resetBtn">RESET</button>
+</div>
+
+<h1 class="caption">
+  CLOCKWORK SHADES
+  <span class="sub">BLUE EDITION · DRAG TO ROTATE · SCROLL TO ZOOM</span>
+</h1>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+window.onload = function () {
+  try {
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const C = (h) => new THREE.Color(h);
+    const rand = (a, b) => a + Math.random() * (b - a);
+
+    /* ---------- Scene, Camera & Renderer ---------- */
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    document.body.appendChild(renderer.domElement);
+
+    /* Cool cyan & sapphire studio lighting */
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x091326, 0.95));
+
+    const keyLight = new THREE.DirectionalLight(0xbae6fd, 1.0);
+    keyLight.position.set(-2.5, 4.2, 5.5);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.7);
+    rimLight.position.set(3.5, -2.0, -4.5);
+    scene.add(rimLight);
+
+    const shadesRoot = new THREE.Group();
+    shadesRoot.position.y = 0.25;
+    scene.add(shadesRoot);
+
+    /* Procedural canvas texture with crisp "clockwork" script on the right visor */
+    function makeVisorTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, c.width, c.height);
+      grad.addColorStop(0, '#0ea5e9');
+      grad.addColorStop(0.5, '#2563eb');
+      grad.addColorStop(1, '#1d4ed8');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      // Subtle glossy sheen across visor
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(420, 0);
+      ctx.lineTo(220, c.height);
+      ctx.lineTo(0, c.height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lower-right "clockwork" lettering
+      ctx.font = '600 54px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#e0f2fe';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.shadowColor = 'rgba(125, 211, 252, 0.75)';
+      ctx.shadowBlur = 12;
+      ctx.fillText('clockwork', c.width - 78, c.height - 46);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    const visorTex = makeVisorTexture();
+
+    const visorMat = new THREE.MeshStandardMaterial({
+      map: visorTex,
+      vertexColors: true,
+      metalness: 0.45,
+      roughness: 0.24,
+      side: THREE.DoubleSide
+    });
+
+    const armMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      metalness: 0.4,
+      roughness: 0.28,
+      side: THREE.DoubleSide
+    });
+
+    /* ---------- Procedural Geometry Helpers ---------- */
+    function buildShieldMesh(uStart, uEnd, thickness, flipUV) {
+      const segU = 40;
+      const segV = 8;
+      const geo = new THREE.PlaneGeometry(1, 1, segU, segV);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const colors = [];
+
+      // Crisp faceted shield profile with sharp outer brow corners and central notch
+      function visorPoint(u, vNorm, zOff) {
+        // vNorm in [0, 1]: 0 = bottom edge, 1 = top brow edge
+        const radius = 1.62;
+        const angle = u * 0.86;
+        const x = Math.sin(angle) * (radius + zOff);
+        const z = Math.cos(angle) * (radius + zOff) - 1.22;
+
+        // Sharp central V-notch at the bottom center of the visor
+        const notchSpan = 0.14;
+        const notchFactor = Math.max(0, 1 - Math.abs(u) / notchSpan);
+        const bottomY = -0.56 + notchFactor * 0.38;
+
+        // Crisp angled brow line rising slightly toward the outer corners
+        const edgeFactor = Math.min(1, Math.abs(u) / 0.86);
+        const topY = 0.22 + edgeFactor * 0.05;
+
+        const y = bottomY + vNorm * (topY - bottomY);
+        return V(x, y, z);
+      }
+
+      for (let i = 0; i < pos.count; i++) {
+        const rawU = uv.getX(i);
+        const rawV = uv.getY(i);
+        const u = uStart + rawU * (uEnd - uStart);
+        const p = visorPoint(u, rawV, thickness);
+        pos.setXYZ(i, p.x, p.y, p.z);
+
+        // Map UV cleanly onto the right side of the canvas texture for "clockwork"
+        const mapU = flipUV ? 0.52 + rawU * 0.46 : 0.04 + rawU * 0.44;
+        uv.setXY(i, mapU, rawV);
+
+        const c = C('#38bdf8').lerp(C('#93c5fd'), rawV * 0.65 + 0.15);
+        colors.push(c.r, c.g, c.b);
+      }
+
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function buildTempleArm(side) {
+      // side: -1 = left temple, +1 = right temple
+      // Crisp 2-bend faceted temple arm matching classic Roblox visor corners
+      const segU = 28;
+      const segV = 6;
+      const geo = new THREE.PlaneGeometry(1, 1, segU, segV);
+      const pos = geo.attributes.position;
+      const uv = geo.attributes.uv;
+      const colors = [];
+
+      const startAngle = side * 0.86;
+      const radius = 1.62;
+      const startX = Math.sin(startAngle) * radius;
+      const startZ = Math.cos(startAngle) * radius - 1.22;
+
+      for (let i = 0; i < pos.count; i++) {
+        const t = uv.getX(i); // 0 at outer visor corner, 1 at temple tip
+        const h = uv.getY(i); // 0 bottom, 1 top
+
+        // Sharp corner bend around t = 0.65 sweeping inward toward the head
+        const bendT = Math.max(0, t - 0.65) / 0.35;
+        const z = startZ - Math.min(t, 0.65) * 1.95 - bendT * 0.52;
+        const x = startX - side * (t * 0.08 + bendT * 0.38);
+
+        // Distinct corner step on top and tapered bottom edge
+        const topY = 0.27 - t * 0.03 + bendT * 0.02;
+        const botY = 0.01 + t * 0.05 + bendT * 0.03;
+        const y = botY + h * (topY - botY);
+
+        pos.setXYZ(i, x, y, z);
+
+        const c = C('#1d4ed8').lerp(C('#7dd3fc'), 0.35 + h * 0.45);
+        colors.push(c.r, c.g, c.b);
+      }
+
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    /* ---------- Modular Groups for Bloom & Explode View ---------- */
+    const modules = [];
+    function makeModule(name, startOffset, explodeOffset) {
+      const g = new THREE.Group();
+      shadesRoot.add(g);
+      modules.push({ name, g, startOffset, explodeOffset });
+      return g;
+    }
+
+    const leftVisorGrp = makeModule('leftVisor', V(-1.4, 0.25, 0.8), V(-0.55, 0.12, 0.45));
+    const rightVisorGrp = makeModule('rightVisor', V(1.4, 0.25, 0.8), V(0.55, 0.12, 0.45));
+    const leftArmGrp = makeModule('leftArm', V(-1.8, -0.35, -1.2), V(-0.85, -0.1, -0.75));
+    const rightArmGrp = makeModule('rightArm', V(1.8, -0.35, -1.2), V(0.85, -0.1, -0.75));
+
+    // Left & right visor halves
+    leftVisorGrp.add(new THREE.Mesh(buildShieldMesh(-0.86, 0.0, 0.025, false), visorMat));
+    leftVisorGrp.add(new THREE.Mesh(buildShieldMesh(-0.86, 0.0, -0.025, false), armMat));
+
+    const leftArmOuter = new THREE.Mesh(buildTempleArm(-1), armMat);
+    const leftArmInnerGeo = buildTempleArm(-1);
+    leftArmInnerGeo.translate(0.03, 0, 0);
+    const leftArmInner = new THREE.Mesh(leftArmInnerGeo, armMat);
+    leftArmGrp.add(leftArmOuter, leftArmInner);
+
+    rightVisorGrp.add(new THREE.Mesh(buildShieldMesh(0.0, 0.86, 0.025, true), visorMat));
+    rightVisorGrp.add(new THREE.Mesh(buildShieldMesh(0.0, 0.86, -0.025, true), armMat));
+
+    const rightArmOuter = new THREE.Mesh(buildTempleArm(1), armMat);
+    const rightArmInnerGeo = buildTempleArm(1);
+    rightArmInnerGeo.translate(-0.03, 0, 0);
+    const rightArmInner = new THREE.Mesh(rightArmInnerGeo, armMat);
+    rightArmGrp.add(rightArmOuter, rightArmInner);
+
+    /* ---------- Ambient Blue Particles ---------- */
+    const sparkCount = 360;
+    const sparkPos = [];
+    const sparkCol = [];
+    for (let i = 0; i < sparkCount; i++) {
+      sparkPos.push(rand(-3.2, 3.2), rand(-1.2, 1.2), rand(-2.4, 1.4));
+      const c = C('#38bdf8').lerp(C('#c4b5fd'), Math.random());
+      sparkCol.push(c.r, c.g, c.b);
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.Float32BufferAttribute(sparkPos, 3));
+    sparkGeo.setAttribute('color', new THREE.Float32BufferAttribute(sparkCol, 3));
+    const sparks = new THREE.Points(
+      sparkGeo,
+      new THREE.PointsMaterial({
+        size: 0.028,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false
+      })
+    );
+    shadesRoot.add(sparks);
+
+    /* ---------- Responsive Resize & Framing ---------- */
+    let zoom = 1.0;
+    function resize() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      const baseDist = Math.max(5.4, 4.4 / camera.aspect);
+      camera.position.set(0.35, 0.35, baseDist * zoom);
+      camera.lookAt(0, 0.1, -0.35);
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    /* ---------- Pointer / Touch Orbit & Zoom ---------- */
+    let drag = null;
+    let yaw = 0.28;
+    let pitch = 0.05;
+    const domEl = renderer.domElement;
+
+    domEl.addEventListener('pointerdown', (e) => {
+      drag = { x: e.clientX, y: e.clientY };
+      domEl.setPointerCapture(e.pointerId);
+    });
+    domEl.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      yaw += (e.clientX - drag.x) * 0.008;
+      pitch = Math.max(-0.6, Math.min(0.6, pitch + (e.clientY - drag.y) * 0.006));
+      drag = { x: e.clientX, y: e.clientY };
+    });
+    const endDrag = () => { drag = null; };
+    domEl.addEventListener('pointerup', endDrag);
+    domEl.addEventListener('pointercancel', endDrag);
+
+    domEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoom = Math.max(0.6, Math.min(1.6, zoom + e.deltaY * 0.0008));
+      resize();
+    }, { passive: false });
+
+    /* ---------- Explode & Reset Controls ---------- */
+    let exploded = false;
+    let explodeMix = 0;
+    const explodeBtn = document.getElementById('explodeBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    function toggleExplode() {
+      exploded = !exploded;
+      explodeBtn.textContent = exploded ? 'ASSEMBLE' : 'EXPLODE VIEW';
+    }
+    explodeBtn.addEventListener('click', toggleExplode);
+    resetBtn.addEventListener('click', () => {
+      yaw = 0.28;
+      pitch = 0.05;
+      zoom = 1.0;
+      exploded = false;
+      explodeBtn.textContent = 'EXPLODE VIEW';
+      resize();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleExplode();
+      }
+    });
+
+    /* ---------- Render Loop ---------- */
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    renderer.setAnimationLoop((ms) => {
+      const t = ms / 1000;
+      const targetExplode = exploded ? 1 : 0;
+      explodeMix += (targetExplode - explodeMix) * (still ? 1 : 0.08);
+
+      modules.forEach(({ g, startOffset, explodeOffset }, idx) => {
+        const delay = idx * 0.14;
+        const raw = still ? 1 : Math.min(1, Math.max(0, (t - delay) / 1.25));
+        const ease = raw * raw * (3 - 2 * raw);
+        const intro = 1 - ease;
+
+        g.position.set(
+          startOffset.x * intro + explodeOffset.x * explodeMix,
+          startOffset.y * intro + explodeOffset.y * explodeMix,
+          startOffset.z * intro + explodeOffset.z * explodeMix
+        );
+      });
+
+      shadesRoot.rotation.y = yaw + (still || drag ? 0 : Math.sin(t * 0.55) * 0.22);
+      shadesRoot.rotation.x = pitch;
+      sparks.rotation.y = still ? 0 : t * 0.07;
+
+      renderer.render(scene, camera);
+    });
+  } catch (err) {
+    console.error('3D Clockwork Shades error:', err);
+  }
+};
+</script>
+</body>
+</html>
